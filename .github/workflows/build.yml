@@ -29,23 +29,71 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Generate debug.keystore for CI
+      - name: Ensure debug keystore exists
         run: |
-          if [ ! -f debug.keystore ]; then
-            keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          if [ -f debug.keystore ]; then
+            echo "Using existing debug.keystore"
+          elif [ -f debug.keystore.base64 ]; then
+            echo "Decoding repository debug.keystore.base64 -> debug.keystore"
+            base64 -d debug.keystore.base64 > debug.keystore
+          elif [ -f "$HOME/.android/debug.keystore" ]; then
+            echo "Copying default Android debug.keystore"
+            cp "$HOME/.android/debug.keystore" debug.keystore
+          else
+            echo "Generating fallback debug.keystore"
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      - name: Build Debug APK
-        run: ./gradlew assembleDebug
+      - name: Build Signed Debug APK
+        run: ./gradlew assembleDebug --stacktrace
 
-      - name: Rename APK to MR-DEVIL-Poetry.apk
+      - name: Locate & Verify Signed APK (apksigner + ABI/minSdk)
         run: |
-          APK_PATH=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
-          if [ -z "$APK_PATH" ]; then
-            echo "APK not found!"
+          APK_PATH=$(find app/build/outputs/apk/debug -maxdepth 2 -type f -name "*.apk" ! -name "*-unsigned.apk" | head -n 1)
+          if [ -z "$APK_PATH" ] || [ ! -f "$APK_PATH" ]; then
+            echo "ERROR: Build failed — no signed debug APK found in app/build/outputs/apk/debug/."
             exit 1
           fi
+
           cp "$APK_PATH" MR-DEVIL-Poetry.apk
+          echo "Found APK: $APK_PATH ($(stat -c%s MR-DEVIL-Poetry.apk) bytes)"
+
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          BUILD_TOOLS_DIR=$(find "$SDK_DIR/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
+
+          if [ -z "$BUILD_TOOLS_DIR" ] || [ ! -x "$BUILD_TOOLS_DIR/apksigner" ]; then
+            echo "ERROR: apksigner tool not found under $SDK_DIR/build-tools"
+            exit 1
+          fi
+
+          echo "Verifying APK signature with $BUILD_TOOLS_DIR/apksigner..."
+          if ! "$BUILD_TOOLS_DIR/apksigner" verify --verbose --print-certs MR-DEVIL-Poetry.apk; then
+            echo "ERROR: APK verification failed! MR-DEVIL-Poetry.apk is not properly signed or is invalid."
+            exit 1
+          fi
+
+          if [ -x "$BUILD_TOOLS_DIR/aapt2" ]; then
+            BADGING=$("$BUILD_TOOLS_DIR/aapt2" dump badging MR-DEVIL-Poetry.apk)
+            echo "$BADGING" | grep -E "package:|minSdkVersion:|targetSdkVersion:|native-code:" || true
+            if ! echo "$BADGING" | grep -q "minSdkVersion:'24'"; then
+              echo "ERROR: Expected minSdkVersion:'24' in APK badging!"
+              exit 1
+            fi
+            if echo "$BADGING" | grep -q "native-code:" && ! echo "$BADGING" | grep "native-code:" | grep -q "arm64-v8a"; then
+              echo "ERROR: arm64-v8a ABI missing from native-code!"
+              exit 1
+            fi
+          fi
+
+          echo "SUCCESS: MR-DEVIL-Poetry.apk is validly signed and verified for arm64-v8a (minSdk 24)."
 
       - name: Publish APK to GitHub Releases
         uses: softprops/action-gh-release@v2

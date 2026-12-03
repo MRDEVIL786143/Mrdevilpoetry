@@ -2,6 +2,7 @@ package com.example
 
 import android.content.Intent
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -16,13 +17,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -32,28 +38,35 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hasRoute
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import androidx.paging.compose.collectAsLazyPagingItems
 import com.example.domain.model.Poem
 import com.example.ui.navigation.AboutRoute
 import com.example.ui.navigation.CardStudioRoute
+import com.example.ui.navigation.CommunityRoute
+import com.example.ui.navigation.CommunityRulesRoute
 import com.example.ui.navigation.CreateHubRoute
 import com.example.ui.navigation.ExploreRoute
 import com.example.ui.navigation.FavoritesRoute
@@ -65,6 +78,8 @@ import com.example.ui.navigation.SettingsRoute
 import com.example.ui.navigation.SplashRoute
 import com.example.ui.screens.AboutScreen
 import com.example.ui.screens.CardStudioScreen
+import com.example.ui.screens.CommunityRulesScreen
+import com.example.ui.screens.CommunityScreen
 import com.example.ui.screens.CreateHubScreen
 import com.example.ui.screens.ExploreScreen
 import com.example.ui.screens.FavoritesScreen
@@ -75,6 +90,7 @@ import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SplashScreen
 import com.example.ui.theme.MRDevilPoetryTheme
+import com.example.ui.viewmodel.CommunityViewModel
 import com.example.ui.viewmodel.GeminiViewModel
 import com.example.ui.viewmodel.MainViewModel
 import com.example.worker.NotificationHelper
@@ -98,12 +114,14 @@ class MainActivity : ComponentActivity() {
         setContent {
             val mainViewModel: MainViewModel = viewModel(factory = MainViewModel.Factory)
             val geminiViewModel: GeminiViewModel = viewModel(factory = GeminiViewModel.Factory)
+            val communityViewModel: CommunityViewModel = viewModel(factory = CommunityViewModel.Factory)
             val preferences by mainViewModel.preferences.collectAsStateWithLifecycle()
 
             MRDevilPoetryTheme(themeMode = preferences.appThemeMode) {
                 MRDevilPoetryRoot(
                     mainViewModel = mainViewModel,
                     geminiViewModel = geminiViewModel,
+                    communityViewModel = communityViewModel,
                     pendingPoemId = pendingDeepLinkPoemId,
                     onConsumePendingPoem = { pendingDeepLinkPoemId = null }
                 )
@@ -123,20 +141,23 @@ class MainActivity : ComponentActivity() {
 private fun MRDevilPoetryRoot(
     mainViewModel: MainViewModel,
     geminiViewModel: GeminiViewModel,
+    communityViewModel: CommunityViewModel,
     pendingPoemId: String?,
     onConsumePendingPoem: () -> Unit
 ) {
+    val context = LocalContext.current
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
 
     val preferences by mainViewModel.preferences.collectAsStateWithLifecycle()
-    val allPoems by mainViewModel.allPoems.collectAsStateWithLifecycle()
+    val totalCount by mainViewModel.totalCount.collectAsStateWithLifecycle()
+    val categoryCounts by mainViewModel.categoryCounts.collectAsStateWithLifecycle()
     val poemOfTheDay by mainViewModel.poemOfTheDay.collectAsStateWithLifecycle()
     val trendingPoems by mainViewModel.trendingPoems.collectAsStateWithLifecycle()
     val latestPoems by mainViewModel.latestPoems.collectAsStateWithLifecycle()
     val continueReadingPoems by mainViewModel.continueReadingPoems.collectAsStateWithLifecycle()
-    val explorePoems by mainViewModel.explorePoems.collectAsStateWithLifecycle()
+    val explorePagingItems = mainViewModel.explorePagedPoems.collectAsLazyPagingItems()
     val favorites by mainViewModel.favoritePoems.collectAsStateWithLifecycle()
     val userCreated by mainViewModel.userCreatedPoems.collectAsStateWithLifecycle()
     val collections by mainViewModel.collections.collectAsStateWithLifecycle()
@@ -146,19 +167,26 @@ private fun MRDevilPoetryRoot(
     val selectedCategory by mainViewModel.selectedCategory.collectAsStateWithLifecycle()
     val selectedType by mainViewModel.selectedType.collectAsStateWithLifecycle()
     val sortOrder by mainViewModel.sortOrder.collectAsStateWithLifecycle()
+    val includeClassic by mainViewModel.includeClassic.collectAsStateWithLifecycle()
+    val includeGenerated by mainViewModel.includeGenerated.collectAsStateWithLifecycle()
+    val includeCommunity by mainViewModel.includeCommunity.collectAsStateWithLifecycle()
     val isInitialLoading by mainViewModel.isInitialLoading.collectAsStateWithLifecycle()
     val syncState by mainViewModel.syncState.collectAsStateWithLifecycle()
     val hasApiKey by mainViewModel.hasApiKey.collectAsStateWithLifecycle()
     val isTestingKey by mainViewModel.isTestingKey.collectAsStateWithLifecycle()
     val keyTestMessage by mainViewModel.keyTestMessage.collectAsStateWithLifecycle()
     val geminiState by geminiViewModel.uiState.collectAsStateWithLifecycle()
+    val fillProgress by geminiViewModel.fillLibraryProgress.collectAsStateWithLifecycle()
+    val communityState by communityViewModel.uiState.collectAsStateWithLifecycle()
 
     var createInitialTab by remember { mutableIntStateOf(0) }
+    var poemPendingDeleteOrReport by remember { mutableStateOf<Poem?>(null) }
 
     val topLevelItems = remember {
         listOf(
             TopNavItem("Home", Icons.Filled.Home, Icons.Outlined.Home, HomeRoute, "nav_home"),
             TopNavItem("Explore", Icons.Filled.Explore, Icons.Outlined.Explore, ExploreRoute(), "nav_explore"),
+            TopNavItem("Community", Icons.Filled.Forum, Icons.Outlined.Forum, CommunityRoute, "nav_community"),
             TopNavItem("Studio", Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome, CreateHubRoute, "nav_create"),
             TopNavItem("Favorites", Icons.Filled.Favorite, Icons.Outlined.FavoriteBorder, FavoritesRoute, "nav_favorites"),
             TopNavItem("Settings", Icons.Filled.Settings, Icons.Outlined.Settings, SettingsRoute, "nav_settings")
@@ -168,6 +196,7 @@ private fun MRDevilPoetryRoot(
     val showBottomOrRailNav = currentDestination?.let { dest ->
         dest.hasRoute<HomeRoute>() ||
             dest.hasRoute<ExploreRoute>() ||
+            dest.hasRoute<CommunityRoute>() ||
             dest.hasRoute<CreateHubRoute>() ||
             dest.hasRoute<FavoritesRoute>() ||
             dest.hasRoute<SettingsRoute>()
@@ -177,6 +206,7 @@ private fun MRDevilPoetryRoot(
         when (route) {
             is HomeRoute -> currentDestination?.hasRoute<HomeRoute>() == true
             is ExploreRoute -> currentDestination?.hasRoute<ExploreRoute>() == true
+            is CommunityRoute -> currentDestination?.hasRoute<CommunityRoute>() == true
             is CreateHubRoute -> currentDestination?.hasRoute<CreateHubRoute>() == true
             is FavoritesRoute -> currentDestination?.hasRoute<FavoritesRoute>() == true
             is SettingsRoute -> currentDestination?.hasRoute<SettingsRoute>() == true
@@ -221,11 +251,7 @@ private fun MRDevilPoetryRoot(
             Scaffold(
                 modifier = Modifier.weight(1f),
                 containerColor = MaterialTheme.colorScheme.background,
-                contentWindowInsets = if (showBottomOrRailNav && !useRail) {
-                    WindowInsets.safeDrawing
-                } else {
-                    WindowInsets.safeDrawing
-                },
+                contentWindowInsets = WindowInsets.safeDrawing,
                 bottomBar = {
                     if (showBottomOrRailNav && !useRail) {
                         NavigationBar(
@@ -248,7 +274,15 @@ private fun MRDevilPoetryRoot(
                                             contentDescription = item.label
                                         )
                                     },
-                                    label = { Text(item.label, maxLines = 1) },
+                                    label = {
+                                        Text(
+                                            text = item.label,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
+                                            fontSize = 10.sp
+                                        )
+                                    },
                                     colors = NavigationBarItemDefaults.colors(
                                         selectedIconColor = MaterialTheme.colorScheme.primary,
                                         selectedTextColor = MaterialTheme.colorScheme.primary,
@@ -285,6 +319,8 @@ private fun MRDevilPoetryRoot(
 
                     composable<HomeRoute> {
                         HomeScreen(
+                            totalCount = totalCount,
+                            categoryCounts = categoryCounts,
                             poemOfTheDay = poemOfTheDay,
                             trendingPoems = trendingPoems,
                             latestPoems = latestPoems,
@@ -304,7 +340,8 @@ private fun MRDevilPoetryRoot(
                                 createInitialTab = 1
                                 navigateTopLevel(CreateHubRoute)
                             },
-                            onToggleFavorite = { id -> mainViewModel.toggleFavorite(id) }
+                            onToggleFavorite = { id -> mainViewModel.toggleFavorite(id) },
+                            onDeleteOrReportPoem = { poem -> poemPendingDeleteOrReport = poem }
                         )
                     }
 
@@ -314,19 +351,60 @@ private fun MRDevilPoetryRoot(
                             mainViewModel.selectExploreCategory(args.initialCategory)
                         }
                         ExploreScreen(
-                            allPoems = allPoems,
-                            filteredPoems = explorePoems,
+                            totalCount = totalCount,
+                            categoryCounts = categoryCounts,
+                            pagingItems = explorePagingItems,
                             selectedCategory = selectedCategory,
                             selectedType = selectedType,
                             sortOrder = sortOrder,
+                            includeClassic = includeClassic,
+                            includeGenerated = includeGenerated,
+                            includeCommunity = includeCommunity,
                             showRoman = preferences.showRomanUrdu,
                             onSelectCategory = { mainViewModel.selectExploreCategory(it) },
                             onSelectType = { mainViewModel.selectExploreType(it) },
                             onSelectSort = { mainViewModel.setSortOrder(it) },
+                            onToggleSource = { mainViewModel.toggleSourceFilter(it) },
+                            onResetFilters = { mainViewModel.resetExploreFilters() },
                             onOpenPoem = { id -> navController.navigate(PoemDetailRoute(id)) },
                             onOpenSearch = { navController.navigate(SearchRoute) },
-                            onToggleFavorite = { id -> mainViewModel.toggleFavorite(id) }
+                            onToggleFavorite = { id -> mainViewModel.toggleFavorite(id) },
+                            onDeleteOrReportPoem = { poem -> poemPendingDeleteOrReport = poem }
                         )
+                    }
+
+                    composable<CommunityRoute> {
+                        CommunityScreen(
+                            state = communityState,
+                            showRoman = preferences.showRomanUrdu,
+                            onRefresh = { communityViewModel.refreshFeed() },
+                            onSelectSort = { communityViewModel.setSort(it) },
+                            onSelectCategory = { communityViewModel.selectCategory(it) },
+                            onPublishPoem = { name, cat, type, urdu, roman, onDone ->
+                                communityViewModel.publishPoem(name, cat, type, urdu, roman, onDone)
+                            },
+                            onToggleLike = { id -> communityViewModel.toggleLike(id) },
+                            onSaveFavorite = { poem -> communityViewModel.saveToFavorites(poem) },
+                            onShareAsImage = { poem ->
+                                navController.navigate(
+                                    CardStudioRoute(
+                                        customUrdu = poem.urdu,
+                                        customRoman = poem.roman,
+                                        customCategory = poem.category,
+                                        customType = poem.type,
+                                        customAuthor = poem.displayAuthor
+                                    )
+                                )
+                            },
+                            onReportPoem = { id, reason -> communityViewModel.reportPoem(id, reason) },
+                            onDeleteOwnPost = { id -> communityViewModel.deleteOwnPost(id) },
+                            onOpenRules = { navController.navigate(CommunityRulesRoute) },
+                            onClearStatus = { communityViewModel.clearStatus() }
+                        )
+                    }
+
+                    composable<CommunityRulesRoute> {
+                        CommunityRulesScreen(onBack = { navController.popBackStack() })
                     }
 
                     composable<SearchRoute> {
@@ -341,6 +419,7 @@ private fun MRDevilPoetryRoot(
                             onClearRecent = { mainViewModel.clearRecentSearches() },
                             onOpenPoem = { id -> navController.navigate(PoemDetailRoute(id)) },
                             onToggleFavorite = { id -> mainViewModel.toggleFavorite(id) },
+                            onDeleteOrReportPoem = { poem -> poemPendingDeleteOrReport = poem },
                             onBack = { navController.popBackStack() }
                         )
                     }
@@ -350,6 +429,7 @@ private fun MRDevilPoetryRoot(
                             userCreatedPoems = userCreated,
                             hasApiKey = hasApiKey,
                             geminiState = geminiState,
+                            fillProgress = fillProgress,
                             moods = geminiViewModel.moods,
                             initialTab = createInitialTab,
                             onSaveCustomPoem = { urdu, roman, category, type, author, openCard ->
@@ -379,6 +459,12 @@ private fun MRDevilPoetryRoot(
                             onSelectAiMood = { geminiViewModel.selectMood(it) },
                             onGenerateAi = { geminiViewModel.generate() },
                             onSaveAiSher = { idx, sher -> geminiViewModel.saveSherToLibrary(idx, sher) },
+                            onStartFillLibrary = { cats, count ->
+                                geminiViewModel.startFillLibrary(cats, count)
+                            },
+                            onPauseFillLibrary = { geminiViewModel.pauseFillLibrary() },
+                            onResumeFillLibrary = { geminiViewModel.resumeFillLibrary() },
+                            onStopFillLibrary = { geminiViewModel.stopFillLibrary() },
                             onOpenSettingsForKey = { navigateTopLevel(SettingsRoute) }
                         )
                     }
@@ -392,6 +478,7 @@ private fun MRDevilPoetryRoot(
                             onDeleteCollection = { mainViewModel.deleteCollection(it) },
                             onOpenPoem = { id -> navController.navigate(PoemDetailRoute(id)) },
                             onToggleFavorite = { id -> mainViewModel.toggleFavorite(id) },
+                            onDeleteOrReportPoem = { poem -> poemPendingDeleteOrReport = poem },
                             onExportFavorites = { mainViewModel.exportFavoritesText() },
                             onExploreClick = { navigateTopLevel(ExploreRoute()) }
                         )
@@ -411,6 +498,9 @@ private fun MRDevilPoetryRoot(
                                 mainViewModel.setDailyNotification(enabled, hr, min)
                             },
                             onChangeSyncNotification = { mainViewModel.setSyncNotificationEnabled(it) },
+                            onChangeAutoGrow = { enabled, count ->
+                                mainViewModel.setAutoGrow(enabled, count)
+                            },
                             onSavePoetryUrl = { mainViewModel.setPoetrySyncUrl(it) },
                             onSyncNow = { mainViewModel.syncPoetry(showNotificationIfAdded = true) },
                             onSaveApiKey = { mainViewModel.saveApiKey(it) },
@@ -418,47 +508,48 @@ private fun MRDevilPoetryRoot(
                             onTestApiKey = { mainViewModel.testApiKey(it) },
                             onClearCache = { mainViewModel.clearCache {} },
                             onExportFavorites = { mainViewModel.exportFavoritesText() },
+                            onExportLibraryJson = { mainViewModel.exportLibraryJsonFile() },
                             onOpenAbout = { navController.navigate(AboutRoute) },
-                            onOpenPrivacyPolicy = { navController.navigate(PrivacyPolicyRoute) }
+                            onOpenPrivacyPolicy = { navController.navigate(PrivacyPolicyRoute) },
+                            onOpenCommunityRules = { navController.navigate(CommunityRulesRoute) }
                         )
                     }
 
                     composable<PoemDetailRoute> { entry ->
                         val args = entry.toRoute<PoemDetailRoute>()
-                        val pagerList = remember(allPoems, args.poemId) {
-                            if (allPoems.any { it.id == args.poemId }) allPoems else allPoems
+                        val pagerList by produceState(initialValue = emptyList(), args.poemId) {
+                            value = mainViewModel.getReaderContextPoems(args.poemId)
                         }
-                        PoemDetailScreen(
-                            initialPoemId = args.poemId,
-                            poems = pagerList,
-                            collections = collections,
-                            readingTheme = preferences.readingTheme,
-                            fontSizeSp = preferences.fontSizeSp,
-                            lineSpacingMultiplier = preferences.lineSpacingMultiplier,
-                            showRomanUrdu = preferences.showRomanUrdu,
-                            onMarkRead = { mainViewModel.markPoemAsRead(it) },
-                            onToggleFavorite = { mainViewModel.toggleFavorite(it) },
-                            onAssignToCollection = { id, col -> mainViewModel.assignToCollection(id, col) },
-                            onCreateCollection = { mainViewModel.createCollection(it) },
-                            onChangeReadingTheme = { mainViewModel.setReadingTheme(it) },
-                            onChangeFontSize = { mainViewModel.setFontSizeSp(it) },
-                            onChangeLineSpacing = { mainViewModel.setLineSpacingMultiplier(it) },
-                            onToggleRomanUrdu = { mainViewModel.setShowRomanUrdu(it) },
-                            onOpenCardStudio = { poem ->
-                                navController.navigate(CardStudioRoute(poemId = poem.id))
-                            },
-                            onBack = { navController.popBackStack() }
-                        )
+                        if (pagerList.isNotEmpty()) {
+                            PoemDetailScreen(
+                                initialPoemId = args.poemId,
+                                poems = pagerList,
+                                collections = collections,
+                                readingTheme = preferences.readingTheme,
+                                fontSizeSp = preferences.fontSizeSp,
+                                lineSpacingMultiplier = preferences.lineSpacingMultiplier,
+                                showRomanUrdu = preferences.showRomanUrdu,
+                                onMarkRead = { mainViewModel.markPoemAsRead(it) },
+                                onToggleFavorite = { mainViewModel.toggleFavorite(it) },
+                                onAssignToCollection = { id, col -> mainViewModel.assignToCollection(id, col) },
+                                onCreateCollection = { mainViewModel.createCollection(it) },
+                                onChangeReadingTheme = { mainViewModel.setReadingTheme(it) },
+                                onChangeFontSize = { mainViewModel.setFontSizeSp(it) },
+                                onChangeLineSpacing = { mainViewModel.setLineSpacingMultiplier(it) },
+                                onToggleRomanUrdu = { mainViewModel.setShowRomanUrdu(it) },
+                                onOpenCardStudio = { poem ->
+                                    navController.navigate(CardStudioRoute(poemId = poem.id))
+                                },
+                                onDeleteOrReport = { poem -> mainViewModel.deleteOrHidePoem(poem) },
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
                     }
 
                     composable<CardStudioRoute> { entry ->
                         val args = entry.toRoute<CardStudioRoute>()
-                        val poem = remember(args, allPoems) {
-                            if (args.poemId != null) {
-                                allPoems.find { it.id == args.poemId }
-                            } else {
-                                null
-                            } ?: Poem(
+                        val fallbackPoem = remember(args) {
+                            Poem(
                                 id = "studio_preview",
                                 category = args.customCategory ?: "Zindagi",
                                 type = args.customType ?: "2-line sher",
@@ -469,8 +560,15 @@ private fun MRDevilPoetryRoot(
                                 isFavorite = false
                             )
                         }
+                        val loadedPoem by produceState<Poem?>(initialValue = fallbackPoem, args.poemId) {
+                            value = if (!args.poemId.isNullOrBlank()) {
+                                mainViewModel.getPoemById(args.poemId) ?: fallbackPoem
+                            } else {
+                                fallbackPoem
+                            }
+                        }
                         CardStudioScreen(
-                            poem = poem,
+                            poem = loadedPoem ?: fallbackPoem,
                             onBack = { navController.popBackStack() }
                         )
                     }
@@ -485,5 +583,38 @@ private fun MRDevilPoetryRoot(
                 }
             }
         }
+    }
+
+    poemPendingDeleteOrReport?.let { target ->
+        AlertDialog(
+            onDismissRequest = { poemPendingDeleteOrReport = null },
+            title = { Text(if (target.isUserCreated) "Delete Poem?" else "Hide / Report Poem?") },
+            text = {
+                Text(
+                    if (target.isUserCreated) {
+                        "This removes this poem permanently from your device."
+                    } else {
+                        "Hide this poem from your local archive and report it so it won't appear in your feeds."
+                    }
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        mainViewModel.deleteOrHidePoem(target)
+                        poemPendingDeleteOrReport = null
+                        Toast.makeText(context, "Poem removed from view", Toast.LENGTH_SHORT).show()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text(if (target.isUserCreated) "Delete" else "Hide Poem")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { poemPendingDeleteOrReport = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }

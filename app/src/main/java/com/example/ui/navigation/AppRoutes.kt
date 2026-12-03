@@ -41,3 +41,9 @@ object AboutRoute
 
 @Serializable
 object PrivacyPolicyRoute
+
+@Serializable
+object CommunityRoute
+
+@Serializable
+object CommunityRulesRoute

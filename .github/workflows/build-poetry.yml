@@ -1,0 +1,37 @@
+name: Build Classic Poetry Library
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 3 * * 0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-poetry-json:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Build poetry.json from public-domain poets
+        run: python3 tools/build_poetry.py --output poetry.json
+
+      - name: Commit and push updated poetry.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add poetry.json
+          if git diff --staged --quiet; then
+            echo "No changes to poetry.json"
+          else
+            git commit -m "chore: rebuild public-domain poetry.json library"
+            git push
+          fi

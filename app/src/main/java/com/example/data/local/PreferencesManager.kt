@@ -30,7 +30,12 @@ data class UserPreferences(
     val notificationMinute: Int = 0,
     val syncNotificationEnabled: Boolean = true,
     val lastSyncTimestamp: Long = 0L,
-    val isSeeded: Boolean = false
+    val isSeeded: Boolean = false,
+    val syncResumeUrl: String = "",
+    val syncParsedOffset: Int = 0,
+    val communityDisplayName: String = "",
+    val autoGrowEnabled: Boolean = false,
+    val autoGrowCountPerCategory: Int = 5
 ) {
     companion object {
         const val DEFAULT_POETRY_URL =
@@ -53,6 +58,11 @@ class PreferencesManager(private val context: Context) {
         val SYNC_NOTIFICATION_ENABLED = booleanPreferencesKey("sync_notification_enabled")
         val LAST_SYNC_TIMESTAMP = longPreferencesKey("last_sync_timestamp")
         val IS_SEEDED = booleanPreferencesKey("is_seeded")
+        val SYNC_RESUME_URL = stringPreferencesKey("sync_resume_url")
+        val SYNC_PARSED_OFFSET = intPreferencesKey("sync_parsed_offset")
+        val COMMUNITY_DISPLAY_NAME = stringPreferencesKey("community_display_name")
+        val AUTO_GROW_ENABLED = booleanPreferencesKey("auto_grow_enabled")
+        val AUTO_GROW_COUNT_PER_CATEGORY = intPreferencesKey("auto_grow_count_per_category")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -73,7 +83,12 @@ class PreferencesManager(private val context: Context) {
             notificationMinute = prefs[Keys.NOTIFICATION_MINUTE] ?: 0,
             syncNotificationEnabled = prefs[Keys.SYNC_NOTIFICATION_ENABLED] ?: true,
             lastSyncTimestamp = prefs[Keys.LAST_SYNC_TIMESTAMP] ?: 0L,
-            isSeeded = prefs[Keys.IS_SEEDED] ?: false
+            isSeeded = prefs[Keys.IS_SEEDED] ?: false,
+            syncResumeUrl = prefs[Keys.SYNC_RESUME_URL] ?: "",
+            syncParsedOffset = prefs[Keys.SYNC_PARSED_OFFSET] ?: 0,
+            communityDisplayName = prefs[Keys.COMMUNITY_DISPLAY_NAME] ?: "",
+            autoGrowEnabled = prefs[Keys.AUTO_GROW_ENABLED] ?: false,
+            autoGrowCountPerCategory = prefs[Keys.AUTO_GROW_COUNT_PER_CATEGORY] ?: 5
         )
     }
 
@@ -126,5 +141,24 @@ class PreferencesManager(private val context: Context) {
 
     suspend fun setSeeded(seeded: Boolean) {
         context.dataStore.edit { it[Keys.IS_SEEDED] = seeded }
+    }
+
+    suspend fun setSyncCheckpoint(url: String, parsedOffset: Int) {
+        context.dataStore.edit {
+            it[Keys.SYNC_RESUME_URL] = url
+            it[Keys.SYNC_PARSED_OFFSET] = parsedOffset
+        }
+    }
+
+    suspend fun setCommunityDisplayName(name: String) {
+        context.dataStore.edit { it[Keys.COMMUNITY_DISPLAY_NAME] = name.trim() }
+    }
+
+    suspend fun setAutoGrowEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AUTO_GROW_ENABLED] = enabled }
+    }
+
+    suspend fun setAutoGrowCountPerCategory(count: Int) {
+        context.dataStore.edit { it[Keys.AUTO_GROW_COUNT_PER_CATEGORY] = count }
     }
 }

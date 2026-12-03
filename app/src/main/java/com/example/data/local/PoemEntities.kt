@@ -1,10 +1,24 @@
 package com.example.data.local
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.example.domain.model.Poem
+import com.example.domain.model.PoemSources
+import com.example.domain.util.UrduNormalizer
 
-@Entity(tableName = "poems")
+@Entity(
+    tableName = "poems",
+    indices = [
+        Index(value = ["category"]),
+        Index(value = ["type"]),
+        Index(value = ["source"]),
+        Index(value = ["dateAdded"]),
+        Index(value = ["isFavorite"]),
+        Index(value = ["isHidden"]),
+        Index(value = ["normalizedUrdu"])
+    ]
+)
 data class PoemEntity(
     @PrimaryKey val id: String,
     val category: String,
@@ -18,7 +32,10 @@ data class PoemEntity(
     val isUserCreated: Boolean = false,
     val collectionName: String = "General",
     val viewCount: Int = 0,
-    val lastReadAt: Long = 0L
+    val lastReadAt: Long = 0L,
+    val source: String = PoemSources.CLASSIC,
+    val normalizedUrdu: String = UrduNormalizer.normalize(urdu),
+    val isHidden: Boolean = false
 ) {
     fun toDomain(): Poem = Poem(
         id = id,
@@ -33,7 +50,8 @@ data class PoemEntity(
         isUserCreated = isUserCreated,
         collectionName = collectionName,
         viewCount = viewCount,
-        lastReadAt = lastReadAt
+        lastReadAt = lastReadAt,
+        source = source
     )
 }
 
@@ -50,7 +68,10 @@ fun Poem.toEntity(): PoemEntity = PoemEntity(
     isUserCreated = isUserCreated,
     collectionName = collectionName,
     viewCount = viewCount,
-    lastReadAt = lastReadAt
+    lastReadAt = lastReadAt,
+    source = source,
+    normalizedUrdu = UrduNormalizer.normalize(urdu),
+    isHidden = false
 )
 
 @Entity(tableName = "collections")

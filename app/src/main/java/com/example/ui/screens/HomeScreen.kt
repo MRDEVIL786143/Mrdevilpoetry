@@ -33,12 +33,14 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,10 +64,13 @@ import com.example.ui.components.ShimmerLoadingCard
 import com.example.ui.components.categoryIconFor
 import com.example.ui.theme.urduTextStyle
 import com.example.ui.util.ShareAndClipboardHelper
+import java.text.NumberFormat
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
+    totalCount: Int,
+    categoryCounts: Map<String, Int>,
     poemOfTheDay: Poem?,
     trendingPoems: List<Poem>,
     latestPoems: List<Poem>,
@@ -79,9 +84,11 @@ fun HomeScreen(
     onOpenCategory: (String) -> Unit,
     onOpenPoem: (String) -> Unit,
     onOpenAiGenerator: () -> Unit,
-    onToggleFavorite: (String) -> Unit
+    onToggleFavorite: (String) -> Unit,
+    onDeleteOrReportPoem: (Poem) -> Unit
 ) {
     val context = LocalContext.current
+    val numberFmt = remember { NumberFormat.getIntegerInstance() }
     val isRefreshing = syncState is SyncState.Syncing
 
     PullToRefreshBox(
@@ -115,7 +122,11 @@ fun HomeScreen(
                                 color = MaterialTheme.colorScheme.onBackground
                             )
                             Text(
-                                text = "Words that stay.",
+                                text = if (totalCount > 0) {
+                                    "Words that stay • ${numberFmt.format(totalCount)} works"
+                                } else {
+                                    "Words that stay."
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -157,8 +168,47 @@ fun HomeScreen(
                 }
             }
 
-            // Non-blocking sync banner
-            if (syncState is SyncState.Error) {
+            // Streaming Sync Progress Banner
+            if (syncState is SyncState.Syncing) {
+                item(key = "sync_progress_banner") {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp),
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = syncState.statusText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            if (syncState.estimatedTotal > 0) {
+                                LinearProgressIndicator(
+                                    progress = {
+                                        (syncState.processedCount.toFloat() / syncState.estimatedTotal.toFloat())
+                                            .coerceIn(0f, 1f)
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            } else {
+                                LinearProgressIndicator(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                }
+            } else if (syncState is SyncState.Error) {
                 item(key = "sync_error_banner") {
                     ErrorBannerCard(
                         message = syncState.message,
@@ -183,7 +233,7 @@ fun HomeScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "${syncState.addedCount} new poems merged into your offline archive.",
+                                text = "${numberFmt.format(syncState.addedCount)} new poems merged into your offline archive.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.weight(1f)
@@ -225,7 +275,7 @@ fun HomeScreen(
                     }
                 }
 
-                // Categories Carousel
+                // Categories Carousel with real DB counts
                 item(key = "categories_header") {
                     SectionTitleRow(
                         title = "Categories",
@@ -240,6 +290,7 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         items(PoemCategories.all, key = { "cat_$it" }) { category ->
+                            val count = categoryCounts[category] ?: 0
                             Surface(
                                 shape = MaterialTheme.shapes.small,
                                 color = MaterialTheme.colorScheme.surface,
@@ -250,7 +301,7 @@ fun HomeScreen(
                                     .testTag("home_category_$category")
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
@@ -260,11 +311,18 @@ fun HomeScreen(
                                         tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(16.dp)
                                     )
-                                    Text(
-                                        text = category,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
+                                    Column {
+                                        Text(
+                                            text = category,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = "${numberFmt.format(count)} works",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -327,6 +385,7 @@ fun HomeScreen(
                             Toast.makeText(context, "Copied with attribution", Toast.LENGTH_SHORT).show()
                         },
                         onShare = { ShareAndClipboardHelper.sharePoemAsText(context, poem) },
+                        onDeleteOrReport = { onDeleteOrReportPoem(poem) },
                         modifier = Modifier.padding(horizontal = 20.dp)
                     )
                 }

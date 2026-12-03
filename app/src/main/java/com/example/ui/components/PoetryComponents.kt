@@ -30,6 +30,7 @@ import androidx.compose.material.icons.outlined.Brightness3
 import androidx.compose.material.icons.outlined.CallSplit
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Handshake
 import androidx.compose.material.icons.outlined.HeartBroken
 import androidx.compose.material.icons.outlined.HourglassTop
@@ -99,7 +100,8 @@ fun PoemCard(
     onShare: () -> Unit,
     modifier: Modifier = Modifier,
     showRoman: Boolean = true,
-    maxUrduLines: Int = 6
+    maxUrduLines: Int = 6,
+    onDeleteOrReport: (() -> Unit)? = null
 ) {
     val heartColor by animateColorAsState(
         targetValue = if (poem.isFavorite) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -162,6 +164,32 @@ fun PoemCard(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+
+                    if (poem.source == "generated") {
+                        Surface(
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Text(
+                                text = "AI",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    } else if (poem.source == "community") {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Text(
+                                text = "COMM",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
 
                     if (poem.isNew) {
                         Surface(
@@ -236,10 +264,28 @@ fun PoemCard(
                 Text(
                     text = "— ${poem.author}",
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (onDeleteOrReport != null) {
+                        IconButton(
+                            onClick = onDeleteOrReport,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .testTag("poem_report_btn_${poem.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Flag,
+                                contentDescription = "Delete or report poem",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
+                    }
                     IconButton(
                         onClick = onCopy,
                         modifier = Modifier.size(38.dp)

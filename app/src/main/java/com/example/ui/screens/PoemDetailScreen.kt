@@ -31,11 +31,14 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.FormatSize
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Translate
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -93,6 +96,7 @@ fun PoemDetailScreen(
     onChangeLineSpacing: (Float) -> Unit,
     onToggleRomanUrdu: (Boolean) -> Unit,
     onOpenCardStudio: (Poem) -> Unit,
+    onDeleteOrReport: (Poem) -> Unit,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -106,6 +110,7 @@ fun PoemDetailScreen(
 
     var showReaderControls by remember { mutableStateOf(false) }
     var showCollectionSheet by remember { mutableStateOf(false) }
+    var showDeleteReportDialog by remember { mutableStateOf(false) }
     var newCollectionName by remember { mutableStateOf("") }
 
     val currentPoem = poems.getOrNull(pagerState.currentPage)
@@ -184,6 +189,16 @@ fun PoemDetailScreen(
                         )
                     }
                     if (currentPoem != null) {
+                        IconButton(
+                            onClick = { showDeleteReportDialog = true },
+                            modifier = Modifier.testTag("detail_report_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Flag,
+                                contentDescription = "Delete or report poem",
+                                tint = romanColor
+                            )
+                        }
                         IconButton(
                             onClick = { showCollectionSheet = true },
                             modifier = Modifier.testTag("detail_collection_btn")
@@ -533,6 +548,40 @@ fun PoemDetailScreen(
                     Spacer(modifier = Modifier.height(12.dp))
                 }
             }
+        }
+
+        if (showDeleteReportDialog && currentPoem != null) {
+            AlertDialog(
+                onDismissRequest = { showDeleteReportDialog = false },
+                title = { Text(if (currentPoem.isUserCreated) "Delete Poem?" else "Hide / Report Poem?") },
+                text = {
+                    Text(
+                        if (currentPoem.isUserCreated) {
+                            "This removes this poem permanently from your library."
+                        } else {
+                            "Hide this poem from your local archive and report it so it won't appear again."
+                        }
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            onDeleteOrReport(currentPoem)
+                            showDeleteReportDialog = false
+                            Toast.makeText(context, "Poem removed from view", Toast.LENGTH_SHORT).show()
+                            onBack()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                    ) {
+                        Text(if (currentPoem.isUserCreated) "Delete" else "Hide Poem")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showDeleteReportDialog = false }) {
+                        Text("Cancel")
+                    }
+                }
+            )
         }
     }
 }

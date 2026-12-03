@@ -44,6 +44,7 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -61,6 +62,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material3.LinearProgressIndicator
+import com.example.domain.model.FillLibraryProgress
 import com.example.domain.model.GeminiErrorType
 import com.example.domain.model.GeneratedSher
 import com.example.domain.model.Poem
@@ -77,6 +85,7 @@ fun CreateHubScreen(
     userCreatedPoems: List<Poem>,
     hasApiKey: Boolean,
     geminiState: GeminiUiState,
+    fillProgress: FillLibraryProgress,
     moods: List<String>,
     onSaveCustomPoem: (urdu: String, roman: String, category: String, type: String, author: String, openCardStudio: Boolean) -> Unit,
     onDeleteCustomPoem: (String) -> Unit,
@@ -87,6 +96,10 @@ fun CreateHubScreen(
     onSelectAiMood: (String) -> Unit,
     onGenerateAi: () -> Unit,
     onSaveAiSher: (Int, GeneratedSher) -> Unit,
+    onStartFillLibrary: (categories: List<String>, count: Int) -> Unit,
+    onPauseFillLibrary: () -> Unit,
+    onResumeFillLibrary: () -> Unit,
+    onStopFillLibrary: () -> Unit,
     onOpenSettingsForKey: () -> Unit,
     initialTab: Int = 0
 ) {
@@ -143,11 +156,16 @@ fun CreateHubScreen(
             GeminiPoetrySection(
                 hasApiKey = hasApiKey,
                 state = geminiState,
+                fillProgress = fillProgress,
                 moods = moods,
                 onSelectCategory = onSelectAiCategory,
                 onSelectMood = onSelectAiMood,
                 onGenerate = onGenerateAi,
                 onSaveSher = onSaveAiSher,
+                onStartFillLibrary = onStartFillLibrary,
+                onPauseFillLibrary = onPauseFillLibrary,
+                onResumeFillLibrary = onResumeFillLibrary,
+                onStopFillLibrary = onStopFillLibrary,
                 onOpenCardForGenerated = onOpenCardForGenerated,
                 onOpenSettingsForKey = onOpenSettingsForKey
             )
@@ -401,19 +419,27 @@ private fun CreateOwnPoetrySection(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GeminiPoetrySection(
     hasApiKey: Boolean,
     state: GeminiUiState,
+    fillProgress: FillLibraryProgress,
     moods: List<String>,
     onSelectCategory: (String) -> Unit,
     onSelectMood: (String) -> Unit,
     onGenerate: () -> Unit,
     onSaveSher: (Int, GeneratedSher) -> Unit,
+    onStartFillLibrary: (categories: List<String>, count: Int) -> Unit,
+    onPauseFillLibrary: () -> Unit,
+    onResumeFillLibrary: () -> Unit,
+    onStopFillLibrary: () -> Unit,
     onOpenCardForGenerated: (GeneratedSher) -> Unit,
     onOpenSettingsForKey: () -> Unit
 ) {
     val context = LocalContext.current
+    var fillCategories by remember { mutableStateOf(listOf(PoemCategories.all.first(), "Zindagi", "Mohabbat/Romantic").distinct()) }
+    var fillTargetCount by remember { mutableIntStateOf(20) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -449,7 +475,7 @@ private fun GeminiPoetrySection(
                             )
                         }
                         Text(
-                            text = "Add your personal Gemini API key in Settings (stored locally with AES-256 EncryptedSharedPreferences) to compose 5 original Urdu shers with gemini-2.5-flash.",
+                            text = "Add your personal Gemini API key in Settings (stored locally with AES-256 EncryptedSharedPreferences) to compose 5 original Urdu shers or batch-fill your library with gemini-2.5-flash.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -458,6 +484,186 @@ private fun GeminiPoetrySection(
                             modifier = Modifier.testTag("gemini_open_settings_btn")
                         ) {
                             Text("Configure API Key in Settings")
+                        }
+                    }
+                }
+            }
+        }
+
+        // Fill Library Card (WorkManager Foreground Batch Generator)
+        item(key = "fill_library_card") {
+            Card(
+                shape = MaterialTheme.shapes.medium,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Fill Library",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "Generate original shers in background batches of 10 with deduplication & 429 rate-limit backoff.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Categories (${fillCategories.size} selected)",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = { fillCategories = PoemCategories.all }) {
+                                Text("Select All")
+                            }
+                            if (fillCategories.size > 1) {
+                                TextButton(onClick = { fillCategories = listOf(PoemCategories.all.first()) }) {
+                                    Text("Reset")
+                                }
+                            }
+                        }
+                    }
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        PoemCategories.all.forEach { cat ->
+                            val selected = cat in fillCategories
+                            FilterChip(
+                                selected = selected,
+                                onClick = {
+                                    fillCategories = if (selected && fillCategories.size > 1) {
+                                        fillCategories - cat
+                                    } else if (!selected) {
+                                        fillCategories + cat
+                                    } else {
+                                        fillCategories
+                                    }
+                                },
+                                label = { Text(cat) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.primary
+                                )
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "Batch Target Count",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(10, 20, 50, 100).forEach { count ->
+                            FilterChip(
+                                selected = fillTargetCount == count,
+                                onClick = { fillTargetCount = count },
+                                label = { Text("$count") },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.secondary,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onSecondary
+                                )
+                            )
+                        }
+                    }
+
+                    if (fillProgress.isRunning || fillProgress.statusMessage.isNotBlank()) {
+                        if (fillProgress.targetCount > 0) {
+                            LinearProgressIndicator(
+                                progress = {
+                                    (fillProgress.completedCount.toFloat() / fillProgress.targetCount.toFloat())
+                                        .coerceIn(0f, 1f)
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Text(
+                            text = fillProgress.errorMessage ?: fillProgress.statusMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (fillProgress.errorMessage != null) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            }
+                        )
+                    }
+
+                    if (!fillProgress.isRunning) {
+                        Button(
+                            onClick = {
+                                if (!hasApiKey) {
+                                    Toast.makeText(context, "Configure your Gemini API key in Settings first", Toast.LENGTH_SHORT).show()
+                                    onOpenSettingsForKey()
+                                } else {
+                                    onStartFillLibrary(fillCategories, fillTargetCount)
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("fill_library_start_btn")
+                        ) {
+                            Icon(Icons.Outlined.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Start Fill ($fillTargetCount Poems)")
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    if (fillProgress.isPaused) onResumeFillLibrary() else onPauseFillLibrary()
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("fill_library_pause_btn")
+                            ) {
+                                Icon(
+                                    imageVector = if (fillProgress.isPaused) Icons.Outlined.PlayArrow else Icons.Outlined.Pause,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(if (fillProgress.isPaused) "Resume" else "Pause")
+                            }
+                            Button(
+                                onClick = onStopFillLibrary,
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("fill_library_stop_btn")
+                            ) {
+                                Icon(Icons.Outlined.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Stop")
+                            }
                         }
                     }
                 }
@@ -476,6 +682,11 @@ private fun GeminiPoetrySection(
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    Text(
+                        text = "Instant Single-Batch Compose",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
                     Text(
                         text = "Select Category",
                         style = MaterialTheme.typography.labelLarge,

@@ -6,7 +6,9 @@ import com.example.data.local.PreferencesManager
 import com.example.data.local.SecureKeyStorage
 import com.example.data.remote.GeminiApiClient
 import com.example.data.remote.PoetrySyncService
+import com.example.data.repository.CommunityRepository
 import com.example.data.repository.PoetryRepository
+import com.example.worker.FillLibraryController
 
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
@@ -25,7 +27,15 @@ class AppContainer(context: Context) {
         )
     }
 
+    val communityRepository: CommunityRepository by lazy {
+        CommunityRepository(context = appContext)
+    }
+
     val geminiApiClient: GeminiApiClient by lazy {
         GeminiApiClient(secureKeyStorage = secureKeyStorage)
+    }
+
+    val fillLibraryController: FillLibraryController by lazy {
+        FillLibraryController(context = appContext)
     }
 }

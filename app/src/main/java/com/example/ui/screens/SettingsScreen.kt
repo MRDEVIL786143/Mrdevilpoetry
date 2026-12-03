@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,8 +23,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.outlined.DataObject
 import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.Gavel
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.IosShare
 import androidx.compose.material.icons.outlined.Key
@@ -73,6 +75,7 @@ import com.example.domain.model.ReadingTheme
 import com.example.ui.util.ShareAndClipboardHelper
 import com.example.worker.NotificationHelper
 import kotlinx.coroutines.launch
+import java.io.File
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -88,6 +91,7 @@ fun SettingsScreen(
     onChangeFontSize: (Float) -> Unit,
     onChangeDailyNotification: (Boolean, Int, Int) -> Unit,
     onChangeSyncNotification: (Boolean) -> Unit,
+    onChangeAutoGrow: (Boolean, Int) -> Unit,
     onSavePoetryUrl: (String) -> Unit,
     onSyncNow: () -> Unit,
     onSaveApiKey: (String) -> Unit,
@@ -95,8 +99,10 @@ fun SettingsScreen(
     onTestApiKey: (String) -> Unit,
     onClearCache: () -> Unit,
     onExportFavorites: suspend () -> String,
+    onExportLibraryJson: suspend () -> File,
     onOpenAbout: () -> Unit,
-    onOpenPrivacyPolicy: () -> Unit
+    onOpenPrivacyPolicy: () -> Unit,
+    onOpenCommunityRules: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -106,6 +112,7 @@ fun SettingsScreen(
     var showApiKey by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
     var showClearCacheDialog by remember { mutableStateOf(false) }
+    var isExportingJson by remember { mutableStateOf(false) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -260,6 +267,75 @@ fun SettingsScreen(
                         checked = preferences.syncNotificationEnabled,
                         onCheckedChange = onChangeSyncNotification
                     )
+                }
+            }
+        }
+
+        // Auto-grow library with Gemini
+        item(key = "settings_autogrow") {
+            SettingsSectionCard(title = "Auto-Grow Library (Gemini AI)") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.AutoAwesome,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Auto-grow library daily",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Text(
+                            text = "Automatically generates original shers per category daily using your saved Gemini API key.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = preferences.autoGrowEnabled,
+                        onCheckedChange = { enabled ->
+                            if (enabled && !hasApiKey) {
+                                Toast.makeText(
+                                    context,
+                                    "Save your Gemini API key below first",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            } else {
+                                onChangeAutoGrow(enabled, preferences.autoGrowCountPerCategory)
+                            }
+                        },
+                        modifier = Modifier.testTag("autogrow_switch")
+                    )
+                }
+
+                Text(
+                    text = "Daily new poems per category",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(5, 10, 20).forEach { count ->
+                        FilterChip(
+                            selected = preferences.autoGrowCountPerCategory == count,
+                            onClick = { onChangeAutoGrow(preferences.autoGrowEnabled, count) },
+                            label = { Text("$count / category") },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                            )
+                        )
+                    }
                 }
             }
         }
@@ -436,6 +512,41 @@ fun SettingsScreen(
                 }
 
                 OutlinedButton(
+                    onClick = {
+                        if (isExportingJson) return@OutlinedButton
+                        isExportingJson = true
+                        scope.launch {
+                            runCatching {
+                                val file = onExportLibraryJson()
+                                ShareAndClipboardHelper.shareExportedFile(
+                                    context = context,
+                                    file = file,
+                                    mimeType = "application/json",
+                                    title = "Export poetry.json"
+                                )
+                            }.onFailure { err ->
+                                Toast.makeText(context, "Export failed: ${err.message}", Toast.LENGTH_SHORT).show()
+                            }
+                            isExportingJson = false
+                        }
+                    },
+                    enabled = !isExportingJson,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("export_library_json_btn")
+                ) {
+                    if (isExportingJson) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Exporting poetry.json...")
+                    } else {
+                        Icon(Icons.Outlined.DataObject, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Export library as poetry.json")
+                    }
+                }
+
+                OutlinedButton(
                     onClick = { showClearCacheDialog = true },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -453,7 +564,7 @@ fun SettingsScreen(
             }
         }
 
-        // About & Privacy
+        // About, Community Rules & Privacy
         item(key = "settings_about_privacy") {
             Card(
                 shape = MaterialTheme.shapes.medium,
@@ -475,6 +586,26 @@ fun SettingsScreen(
                             Text("About MR DEVIL Poetry", style = MaterialTheme.typography.titleSmall)
                             Text(
                                 "Developed by MR DEVIL",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = onOpenCommunityRules)
+                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                            .testTag("open_rules_btn"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(Icons.Outlined.Gavel, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Community Rules & Terms", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Guidelines, daily limits & moderation policy",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

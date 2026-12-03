@@ -17,6 +17,7 @@ import com.example.R
 object NotificationHelper {
     const val CHANNEL_DAILY = "daily_poetry_channel"
     const val CHANNEL_SYNC = "poetry_sync_channel"
+    const val CHANNEL_FILL_LIBRARY = "fill_library_channel"
     const val EXTRA_POEM_ID = "extra_poem_id"
 
     fun ensureChannels(context: Context) {
@@ -36,8 +37,16 @@ object NotificationHelper {
             ).apply {
                 description = "Notifies when new poetry entries are synced."
             }
+            val fillChannel = NotificationChannel(
+                CHANNEL_FILL_LIBRARY,
+                "AI Library Generation",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Progress notifications while generating shayari in the background."
+            }
             manager.createNotificationChannel(dailyChannel)
             manager.createNotificationChannel(syncChannel)
+            manager.createNotificationChannel(fillChannel)
         }
     }
 

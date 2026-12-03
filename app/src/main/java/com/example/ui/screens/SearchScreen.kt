@@ -56,6 +56,7 @@ fun SearchScreen(
     onClearRecent: () -> Unit,
     onOpenPoem: (String) -> Unit,
     onToggleFavorite: (String) -> Unit,
+    onDeleteOrReportPoem: (Poem) -> Unit,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -207,7 +208,7 @@ fun SearchScreen(
             } else {
                 item(key = "results_count") {
                     Text(
-                        text = if (query.isBlank()) "All Poems (${results.size})" else "${results.size} matches for \"$query\"",
+                        text = if (query.isBlank()) "Featured & Latest (${results.size})" else "${results.size} matches for \"$query\"",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -226,7 +227,8 @@ fun SearchScreen(
                             ShareAndClipboardHelper.copyPoemWithAttribution(context, poem)
                             Toast.makeText(context, "Copied with attribution", Toast.LENGTH_SHORT).show()
                         },
-                        onShare = { ShareAndClipboardHelper.sharePoemAsText(context, poem) }
+                        onShare = { ShareAndClipboardHelper.sharePoemAsText(context, poem) },
+                        onDeleteOrReport = { onDeleteOrReportPoem(poem) }
                     )
                 }
             }

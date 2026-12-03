@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -36,33 +35,48 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.paging.LoadState
+import androidx.paging.compose.LazyPagingItems
+import androidx.paging.compose.itemKey
 import com.example.domain.model.Poem
 import com.example.domain.model.PoemCategories
 import com.example.domain.model.PoemTypes
 import com.example.domain.model.SortOrder
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.PoemCard
+import com.example.ui.components.ShimmerLoadingCard
 import com.example.ui.components.categoryIconFor
 import com.example.ui.util.ShareAndClipboardHelper
+import java.text.NumberFormat
 
 @Composable
 fun ExploreScreen(
-    allPoems: List<Poem>,
-    filteredPoems: List<Poem>,
+    totalCount: Int,
+    categoryCounts: Map<String, Int>,
+    pagingItems: LazyPagingItems<Poem>,
     selectedCategory: String?,
     selectedType: String?,
     sortOrder: SortOrder,
+    includeClassic: Boolean,
+    includeGenerated: Boolean,
+    includeCommunity: Boolean,
     showRoman: Boolean,
     onSelectCategory: (String?) -> Unit,
     onSelectType: (String?) -> Unit,
     onSelectSort: (SortOrder) -> Unit,
+    onToggleSource: (String) -> Unit,
+    onResetFilters: () -> Unit,
     onOpenPoem: (String) -> Unit,
     onOpenSearch: () -> Unit,
-    onToggleFavorite: (String) -> Unit
+    onToggleFavorite: (String) -> Unit,
+    onDeleteOrReportPoem: (Poem) -> Unit
 ) {
     val context = LocalContext.current
-    val categoryCounts = remember(allPoems) {
-        allPoems.groupingBy { it.category }.eachCount()
+    val numberFmt = remember { NumberFormat.getIntegerInstance() }
+    val activeCategoryCount = if (selectedCategory != null) {
+        categoryCounts[selectedCategory] ?: 0
+    } else {
+        totalCount
     }
 
     LazyColumn(
@@ -85,7 +99,7 @@ fun ExploreScreen(
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = "${filteredPoems.size} works available offline",
+                        text = "${numberFmt.format(activeCategoryCount)} works available (${numberFmt.format(totalCount)} total)",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -103,7 +117,7 @@ fun ExploreScreen(
             }
         }
 
-        // Categories 2-column grid embedded cleanly inside LazyColumn
+        // Categories 2-column grid with live Room counts
         item(key = "explore_category_grid") {
             Column(
                 modifier = Modifier
@@ -189,7 +203,7 @@ fun ExploreScreen(
                                             maxLines = 1
                                         )
                                         Text(
-                                            text = "$count entries",
+                                            text = "${numberFmt.format(count)} entries",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -205,7 +219,7 @@ fun ExploreScreen(
             }
         }
 
-        // Type Filter & Sort row
+        // Type, Source, & Sort filters
         item(key = "explore_filters") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 LazyRow(
@@ -231,6 +245,46 @@ fun ExploreScreen(
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MaterialTheme.colorScheme.primary,
                                 selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                            )
+                        )
+                    }
+                }
+
+                // Source filters
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    item(key = "src_classic") {
+                        FilterChip(
+                            selected = includeClassic,
+                            onClick = { onToggleSource("classic") },
+                            label = { Text("Classic / Curated") },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.primary
+                            )
+                        )
+                    }
+                    item(key = "src_generated") {
+                        FilterChip(
+                            selected = includeGenerated,
+                            onClick = { onToggleSource("generated") },
+                            label = { Text("AI Generated") },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.primary
+                            )
+                        )
+                    }
+                    item(key = "src_community") {
+                        FilterChip(
+                            selected = includeCommunity,
+                            onClick = { onToggleSource("community") },
+                            label = { Text("Community") },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.primary
                             )
                         )
                     }
@@ -269,21 +323,27 @@ fun ExploreScreen(
             }
         }
 
-        if (filteredPoems.isEmpty()) {
+        val isInitialLoad = pagingItems.loadState.refresh is LoadState.Loading && pagingItems.itemCount == 0
+        if (isInitialLoad) {
+            items(3, key = { "explore_shimmer_$it" }) {
+                ShimmerLoadingCard(modifier = Modifier.padding(horizontal = 20.dp))
+            }
+        } else if (pagingItems.itemCount == 0 && pagingItems.loadState.refresh is LoadState.NotLoading) {
             item(key = "explore_empty") {
                 EmptyStatePanel(
                     icon = Icons.Outlined.AutoStories,
                     title = "No matching poetry",
-                    subtitle = "Try clearing one of the active category or type filters.",
+                    subtitle = "Try clearing one of the active category, type, or source filters.",
                     actionLabel = "Reset Filters",
-                    onAction = {
-                        onSelectCategory(null)
-                        onSelectType(null)
-                    }
+                    onAction = onResetFilters
                 )
             }
         } else {
-            items(filteredPoems, key = { "explore_poem_${it.id}" }) { poem ->
+            items(
+                count = pagingItems.itemCount,
+                key = pagingItems.itemKey { "explore_poem_${it.id}" }
+            ) { index ->
+                val poem = pagingItems[index] ?: return@items
                 PoemCard(
                     poem = poem,
                     showRoman = showRoman,
@@ -294,8 +354,15 @@ fun ExploreScreen(
                         Toast.makeText(context, "Copied with attribution", Toast.LENGTH_SHORT).show()
                     },
                     onShare = { ShareAndClipboardHelper.sharePoemAsText(context, poem) },
+                    onDeleteOrReport = { onDeleteOrReportPoem(poem) },
                     modifier = Modifier.padding(horizontal = 20.dp)
                 )
+            }
+
+            if (pagingItems.loadState.append is LoadState.Loading) {
+                item(key = "explore_append_shimmer") {
+                    ShimmerLoadingCard(modifier = Modifier.padding(horizontal = 20.dp))
+                }
             }
         }
     }

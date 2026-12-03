@@ -9,11 +9,13 @@ import com.example.MRDevilPoetryApp
 import com.example.data.local.SecureKeyStorage
 import com.example.data.remote.GeminiApiClient
 import com.example.data.repository.PoetryRepository
+import com.example.domain.model.FillLibraryProgress
 import com.example.domain.model.GeminiErrorType
 import com.example.domain.model.GeminiResult
 import com.example.domain.model.GeneratedSher
 import com.example.domain.model.Poem
 import com.example.domain.model.PoemCategories
+import com.example.worker.FillLibraryController
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,10 +35,12 @@ data class GeminiUiState(
 class GeminiViewModel(
     private val geminiApiClient: GeminiApiClient,
     private val repository: PoetryRepository,
-    private val secureKeyStorage: SecureKeyStorage
+    private val secureKeyStorage: SecureKeyStorage,
+    private val fillLibraryController: FillLibraryController
 ) : ViewModel() {
 
     val hasApiKey: StateFlow<Boolean> = secureKeyStorage.hasApiKey
+    val fillLibraryProgress: StateFlow<FillLibraryProgress> = fillLibraryController.progress
 
     private val _uiState = MutableStateFlow(GeminiUiState())
     val uiState: StateFlow<GeminiUiState> = _uiState.asStateFlow()
@@ -111,6 +115,22 @@ class GeminiViewModel(
         }
     }
 
+    fun startFillLibrary(categories: List<String>, count: Int) {
+        fillLibraryController.start(categories, count)
+    }
+
+    fun pauseFillLibrary() {
+        fillLibraryController.pause()
+    }
+
+    fun resumeFillLibrary() {
+        fillLibraryController.resume()
+    }
+
+    fun stopFillLibrary() {
+        fillLibraryController.stop()
+    }
+
     companion object {
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {
@@ -119,7 +139,8 @@ class GeminiViewModel(
                 GeminiViewModel(
                     geminiApiClient = c.geminiApiClient,
                     repository = c.repository,
-                    secureKeyStorage = c.secureKeyStorage
+                    secureKeyStorage = c.secureKeyStorage,
+                    fillLibraryController = c.fillLibraryController
                 )
             }
         }

@@ -72,7 +72,14 @@ class GeminiApiClient(
     suspend fun generateShayari(
         category: String,
         mood: String
+    ): GeminiResult = generateShayariBatch(category = category, count = 5, mood = mood)
+
+    suspend fun generateShayariBatch(
+        category: String,
+        count: Int = 10,
+        mood: String = "Soulful & Classical"
     ): GeminiResult = withContext(Dispatchers.IO) {
+        val safeCount = count.coerceIn(1, 10)
         val apiKey = secureKeyStorage.getApiKey()
         if (apiKey.isNullOrBlank()) {
             return@withContext GeminiResult.Error(
@@ -83,12 +90,13 @@ class GeminiApiClient(
 
         val prompt = """
             You are an acclaimed Urdu literary poet writing in the refined, soulful tradition of classical and modern Urdu shayari.
-            Write exactly 5 completely ORIGINAL 2-line Urdu shers (couplets) for the category "$category" with the mood "$mood".
+            Write exactly $safeCount completely ORIGINAL 2-line Urdu shers (couplets) for the category "$category" with the mood "$mood".
             Requirements:
-            1. Each sher must have two rhythmic, poetic lines separated by a newline character (\n).
-            2. Provide both authentic Urdu script ("urdu") and accurate Roman Urdu transliteration ("roman").
-            3. Do NOT include any emojis, numbering, author names, markdown fences, or explanations.
-            4. Return strictly valid JSON matching this schema:
+            1. Every couplet must be 100% original and newly composed — NEVER copy famous poets or existing verses.
+            2. Each sher must have two rhythmic, poetic lines separated by a newline character (\n).
+            3. Provide both authentic Urdu script ("urdu") and accurate Roman Urdu transliteration ("roman").
+            4. Do NOT include any emojis, numbering, author names, markdown fences, or explanations.
+            5. Return strictly valid JSON matching this schema:
                {"shers":[{"urdu":"line 1\nline 2","roman":"line 1\nline 2"}]}
         """.trimIndent()
 
@@ -98,7 +106,7 @@ class GeminiApiClient(
                 "parts": [{"text": ${org.json.JSONObject.quote(prompt)}}]
               }],
               "generationConfig": {
-                "temperature": 0.9,
+                "temperature": 0.92,
                 "responseMimeType": "application/json",
                 "responseSchema": {
                   "type": "OBJECT",

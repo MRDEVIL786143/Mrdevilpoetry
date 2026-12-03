@@ -1,0 +1,100 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function validCategory(cat) {
+      return cat in [
+        'Sad', 'Dard/Udasi', 'Bewafai', 'Mohabbat/Romantic', 'Dosti',
+        'Funny/Mazahiya', 'Zindagi', 'Motivational', 'Dua/Islamic',
+        'Maa-Baap', 'Judai', 'Intezar', 'Attitude', 'Eid/Special'
+      ];
+    }
+
+    function validType(t) {
+      return t in ['2-line sher', '4-line', 'ghazal', 'nazm'];
+    }
+
+    match /community_users/{uid} {
+      allow read: if isSignedIn() && request.auth.uid == uid;
+      allow create, update: if isSignedIn()
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['dailyDate', 'dailyCount'])
+        && request.resource.data.dailyDate is string
+        && request.resource.data.dailyDate.size() == 10
+        && request.resource.data.dailyCount is int
+        && request.resource.data.dailyCount >= 1
+        && request.resource.data.dailyCount <= 5;
+      allow delete: if false;
+    }
+
+    match /community_poems/{poemId} {
+      // Publicly readable as long as poem has fewer than 3 reports (auto-hidden otherwise)
+      allow read: if resource.data.reportCount < 3 || (isSignedIn() && resource.data.uid == request.auth.uid);
+
+      allow create: if isSignedIn()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.keys().hasOnly([
+          'uid', 'authorName', 'category', 'type', 'urdu', 'roman',
+          'likesCount', 'reportCount', 'createdAt', 'dateAdded'
+        ])
+        && request.resource.data.authorName is string
+        && request.resource.data.authorName.size() >= 2
+        && request.resource.data.authorName.size() <= 32
+        && request.resource.data.urdu is string
+        && request.resource.data.urdu.size() >= 10
+        && request.resource.data.urdu.size() <= 2400
+        && request.resource.data.roman is string
+        && request.resource.data.roman.size() <= 2400
+        && validCategory(request.resource.data.category)
+        && validType(request.resource.data.type)
+        && request.resource.data.likesCount == 0
+        && request.resource.data.reportCount == 0
+        && request.resource.data.createdAt is int
+        && request.resource.data.dateAdded is string;
+
+      // Only allow atomic counter increments/decrements (+1/-1 for likes, +1 for reports);
+      // poem text, uid, category, and authorName can NEVER be edited by anyone.
+      allow update: if isSignedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likesCount', 'reportCount'])
+        && (
+          (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likesCount'])
+            && request.resource.data.likesCount is int
+            && (request.resource.data.likesCount == resource.data.likesCount + 1
+                || (request.resource.data.likesCount == resource.data.likesCount - 1 && request.resource.data.likesCount >= 0))
+          )
+          ||
+          (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reportCount'])
+            && request.resource.data.reportCount is int
+            && request.resource.data.reportCount == resource.data.reportCount + 1
+          )
+        );
+
+      allow delete: if isSignedIn() && resource.data.uid == request.auth.uid;
+
+      match /likes/{uid} {
+        allow read: if isSignedIn();
+        allow create: if isSignedIn()
+          && request.auth.uid == uid
+          && !exists(/databases/$(database)/documents/community_poems/$(poemId)/likes/$(uid));
+        allow delete: if isSignedIn() && request.auth.uid == uid;
+        allow update: if false;
+      }
+
+      match /reports/{uid} {
+        allow read: if isSignedIn() && request.auth.uid == uid;
+        allow create: if isSignedIn()
+          && request.auth.uid == uid
+          && !exists(/databases/$(database)/documents/community_poems/$(poemId)/reports/$(uid))
+          && request.resource.data.keys().hasOnly(['reason', 'createdAt'])
+          && request.resource.data.reason is string;
+        allow update, delete: if false;
+      }
+    }
+  }
+}

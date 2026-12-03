@@ -53,6 +53,7 @@ fun FavoritesScreen(
     onDeleteCollection: (String) -> Unit,
     onOpenPoem: (String) -> Unit,
     onToggleFavorite: (String) -> Unit,
+    onDeleteOrReportPoem: (Poem) -> Unit,
     onExportFavorites: suspend () -> String,
     onExploreClick: () -> Unit
 ) {
@@ -220,6 +221,7 @@ fun FavoritesScreen(
                         Toast.makeText(context, "Copied with attribution", Toast.LENGTH_SHORT).show()
                     },
                     onShare = { ShareAndClipboardHelper.sharePoemAsText(context, poem) },
+                    onDeleteOrReport = { onDeleteOrReportPoem(poem) },
                     modifier = Modifier.padding(horizontal = 20.dp)
                 )
             }

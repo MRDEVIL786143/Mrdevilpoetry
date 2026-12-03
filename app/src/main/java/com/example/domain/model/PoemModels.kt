@@ -164,6 +164,12 @@ object PoemTypes {
     )
 }
 
+object PoemSources {
+    const val CLASSIC = "classic"
+    const val GENERATED = "generated"
+    const val COMMUNITY = "community"
+}
+
 data class Poem(
     val id: String,
     val category: String,
@@ -177,7 +183,8 @@ data class Poem(
     val isUserCreated: Boolean = false,
     val collectionName: String = "General",
     val viewCount: Int = 0,
-    val lastReadAt: Long = 0L
+    val lastReadAt: Long = 0L,
+    val source: String = PoemSources.CLASSIC
 )
 
 enum class SortOrder(val label: String) {
@@ -187,7 +194,11 @@ enum class SortOrder(val label: String) {
 
 sealed interface SyncState {
     data object Idle : SyncState
-    data object Syncing : SyncState
+    data class Syncing(
+        val processedCount: Int = 0,
+        val estimatedTotal: Int = 0,
+        val statusText: String = "Connecting..."
+    ) : SyncState
     data class Success(val addedCount: Int, val updatedCount: Int) : SyncState
     data class Error(val message: String) : SyncState
 }
@@ -212,3 +223,15 @@ sealed interface GeminiResult {
     data class Success(val shers: List<GeneratedSher>) : GeminiResult
     data class Error(val type: GeminiErrorType, val message: String) : GeminiResult
 }
+
+data class FillLibraryProgress(
+    val isRunning: Boolean = false,
+    val isPaused: Boolean = false,
+    val completedCount: Int = 0,
+    val targetCount: Int = 0,
+    val addedCount: Int = 0,
+    val skippedDuplicates: Int = 0,
+    val currentCategory: String = "",
+    val statusMessage: String = "",
+    val errorMessage: String? = null
+)

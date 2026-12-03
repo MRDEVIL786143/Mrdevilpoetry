@@ -1,0 +1,6 @@
+{
+  "name": "MR DEVIL Poetry",
+  "description": "Premium Urdu Shayari & Poetry reader with offline collection, custom shayari studio, shareable image cards, and Gemini AI poetry generator.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Letter M (high-contrast serif, gold gradient) -->
+    <path android:pathData="M28,35 L32,35 L32,65 L28,65 Z M25.5,35 L33.5,35 L33.5,36.6 L25.5,36.6 Z M25.5,63.4 L34.5,63.4 L34.5,65 L25.5,65 Z M29.5,35 L33.2,35 L42.5,61.5 L39.5,61.5 Z M40.5,61.5 L49.5,35 L51.5,35 L42.5,61.5 Z M49.5,35 L53.2,35 L53.2,65 L49.5,65 Z M48,35 L55,35 L55,36.6 L48,36.6 Z M48,63.4 L54.5,63.4 L54.5,65 L48,65 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="55"
+                android:endY="65"
+                android:startX="25.5"
+                android:startY="35"
+                android:type="linear">
+                <item
+                    android:color="#FFF6E2A1"
+                    android:offset="0.0" />
+                <item
+                    android:color="#FFD4AF37"
+                    android:offset="0.55" />
+                <item
+                    android:color="#FFA67C28"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Letter R (interlocked high-contrast serif, gold gradient) -->
+    <path android:pathData="M55,38 L59,38 L59,68 L55,68 Z M52.2,38 L66,38 L66,39.6 L52.2,39.6 Z M52.5,66.4 L61.5,66.4 L61.5,68 L52.5,68 Z M59,38 L66.5,38 C74.5,38 78.5,41.2 78.5,45.8 C78.5,50.5 74.2,53.5 66.2,53.5 L59,53.5 L59,51.8 L65.5,51.8 C71.2,51.8 74.2,49.4 74.2,45.8 C74.2,42.2 71.2,39.6 65.5,39.6 L59,39.6 Z M63.5,52.8 L67.8,52.8 L78.2,66.4 L81.2,66.4 L81.2,68 L74.5,68 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="81"
+                android:endY="68"
+                android:startX="52"
+                android:startY="38"
+                android:type="linear">
+                <item
+                    android:color="#FFF6E2A1"
+                    android:offset="0.0" />
+                <item
+                    android:color="#FFD4AF37"
+                    android:offset="0.55" />
+                <item
+                    android:color="#FF9C7220"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Crimson accent underline + dot -->
+    <path
+        android:fillColor="#FFC41E3A"
+        android:pathData="M27,73.2 L73,73.2 L73,74.8 L27,74.8 Z M77.5,72.7 A1.3,1.3 0 1,0 77.5,75.3 A1.3,1.3 0 1,0 77.5,72.7 Z" />
+</vector>

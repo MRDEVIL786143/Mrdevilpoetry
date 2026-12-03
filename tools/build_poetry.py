@@ -20,6 +20,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import zipfile
 from datetime import date
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Set, Tuple
@@ -442,6 +443,20 @@ def find_matching_en_file(
     if stem_match is not None:
         return stem_match
 
+    # 3. Fallback for files prefixed with 'ur-' or 'ur_' matched against 'en-' / 'en_' or bare stem
+    lower_name = ur_file.name.lower()
+    lower_stem = ur_file.stem.lower()
+    stripped_stem = re.sub(r"^ur[-_]+", "", lower_stem)
+    stripped_name = re.sub(r"^ur[-_]+", "", lower_name)
+    if stripped_stem != lower_stem:
+        for candidate in (f"en-{stripped_name}", f"en_{stripped_name}", stripped_name):
+            if candidate in en_by_filename:
+                return en_by_filename[candidate]
+        for candidate_stem in (f"en-{stripped_stem}", f"en_{stripped_stem}", stripped_stem):
+            match = en_by_stem.get(candidate_stem)
+            if match is not None:
+                return match
+
     return None
 
 
@@ -461,6 +476,37 @@ def extract_couplets_for_author(
         en_roots = sorted(lang_dirs["en"])
         hi_roots = sorted(lang_dirs["hi"])
 
+        # Fallback if the archive uses <lang>/<author> instead of <author>/<lang>
+        if not ur_roots and not en_roots and not hi_roots:
+            parent_lang = author_dir.parent.name.strip().lower()
+            if parent_lang == "ur":
+                ur_roots = [author_dir]
+                sibling_en_author = author_dir.parent.parent / "en" / author_dir.name
+                if sibling_en_author.is_dir():
+                    en_roots = [sibling_en_author]
+                sibling_hi_author = author_dir.parent.parent / "hi" / author_dir.name
+                if sibling_hi_author.is_dir():
+                    hi_roots = [sibling_hi_author]
+            elif parent_lang in {"en", "hi"}:
+                continue
+
+        # Fallback 2: flat ur-*/en-* prefixed files directly inside author_dir
+        flat_ur_files: List[Path] = []
+        flat_en_by_key: Dict[str, Path] = {}
+        if not ur_roots and not en_roots and not hi_roots:
+            for candidate in collect_files_in_dir(author_dir):
+                lname = candidate.name.lower()
+                lstem = candidate.stem.lower()
+                if re.match(r"^ur[-_]+", lname):
+                    flat_ur_files.append(candidate)
+                elif re.match(r"^en[-_]+", lname):
+                    key = re.sub(r"^en[-_]+", "", lstem)
+                    flat_en_by_key[key] = candidate
+                elif re.match(r"^hi[-_]+", lname):
+                    read_poem_units_from_file(candidate)
+                    file_counts["hi"] += 1
+                    file_counts["total"] += 1
+
         en_files_all: List[Path] = []
         for en_root in en_roots:
             en_files_all.extend(collect_files_in_dir(en_root))
@@ -478,8 +524,14 @@ def extract_couplets_for_author(
         ur_files_count = 0
         matched_en_cache: Dict[Path, List[List[str]]] = {}
 
-        for ur_root in ur_roots:
-            ur_files = collect_files_in_dir(ur_root)
+        ur_sources: List[Tuple[Optional[Path], List[Path]]] = [
+            (ur_root, collect_files_in_dir(ur_root)) for ur_root in ur_roots
+        ]
+        if flat_ur_files:
+            ur_sources.append((None, flat_ur_files))
+            en_files_all.extend(flat_en_by_key.values())
+
+        for ur_root, ur_files in ur_sources:
             ur_files_count += len(ur_files)
 
             for ur_file in ur_files:
@@ -487,14 +539,18 @@ def extract_couplets_for_author(
                 if not ur_units:
                     continue
 
-                en_file = find_matching_en_file(
-                    ur_file=ur_file,
-                    ur_root=ur_root,
-                    en_roots=en_roots,
-                    en_by_root=en_by_root,
-                    en_by_filename=en_by_filename,
-                    en_by_stem=en_by_stem,
-                )
+                if ur_root is not None:
+                    en_file = find_matching_en_file(
+                        ur_file=ur_file,
+                        ur_root=ur_root,
+                        en_roots=en_roots,
+                        en_by_root=en_by_root,
+                        en_by_filename=en_by_filename,
+                        en_by_stem=en_by_stem,
+                    )
+                else:
+                    flat_key = re.sub(r"^ur[-_]+", "", ur_file.stem.lower())
+                    en_file = flat_en_by_key.get(flat_key)
                 if en_file is not None:
                     if en_file not in matched_en_cache:
                         matched_en_cache[en_file] = read_poem_units_from_file(en_file)
@@ -592,6 +648,71 @@ def clone_repo(target_dir: Path) -> None:
     )
 
 
+def _find_zip_files(root: Path) -> List[Path]:
+    zips: List[Path] = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if not d.startswith("."))
+        for fname in sorted(filenames):
+            if fname.lower().endswith(".zip") and not fname.startswith("."):
+                zips.append(Path(dirpath) / fname)
+    return zips
+
+
+def _safe_extract_zip(zip_path: Path, dest_dir: Path) -> bool:
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest_resolved = dest_dir.resolve()
+    try:
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            for member in zf.infolist():
+                target_path = (dest_dir / member.filename).resolve()
+                if os.path.commonpath([str(dest_resolved), str(target_path)]) != str(dest_resolved):
+                    logger.warning("Skipping unsafe zip entry %s in %s", member.filename, zip_path)
+                    continue
+                zf.extract(member, dest_dir)
+        return True
+    except Exception as exc:
+        logger.warning("Failed extracting zip %s: %s", zip_path, exc)
+        return False
+
+
+def extract_zip_archives(repo_root: Path, extract_base: Path) -> List[Path]:
+    zip_files = _find_zip_files(repo_root)
+    if not zip_files:
+        return []
+
+    lfs_pulled = False
+    extracted_dirs: List[Path] = []
+
+    for idx, zip_path in enumerate(zip_files):
+        if not zipfile.is_zipfile(zip_path):
+            try:
+                head = zip_path.read_text(encoding="utf-8", errors="ignore")[:120]
+            except OSError:
+                head = ""
+            if "git-lfs.github.com" in head and not lfs_pulled:
+                logger.info("Detected Git LFS pointer at %s; running git lfs pull ...", zip_path)
+                subprocess.run(["git", "-C", str(repo_root), "lfs", "pull"], check=False)
+                lfs_pulled = True
+
+        if not zipfile.is_zipfile(zip_path):
+            logger.warning("Skipping invalid zip archive %s", zip_path)
+            continue
+
+        dest = extract_base / f"archive_{idx}_{zip_path.stem}"
+        logger.info("Extracting archive %s -> %s ...", zip_path, dest)
+        if _safe_extract_zip(zip_path, dest):
+            extracted_dirs.append(dest)
+            # Support one level of nested zip archives if present
+            for nested_idx, nested_zip in enumerate(_find_zip_files(dest)):
+                if zipfile.is_zipfile(nested_zip):
+                    nested_dest = dest / f"nested_{nested_idx}_{nested_zip.stem}"
+                    logger.info("Extracting nested archive %s -> %s ...", nested_zip, nested_dest)
+                    if _safe_extract_zip(nested_zip, nested_dest):
+                        extracted_dirs.append(nested_dest)
+
+    return extracted_dirs
+
+
 def build_library(
     output_path: Path,
     repo_dir: Optional[Path] = None,
@@ -609,50 +730,69 @@ def build_library(
 
     def process_repo(root: Path) -> None:
         tree_lines = log_folder_tree(root)
-        author_dirs = find_author_directories(root)
 
-        if not author_dirs:
-            logger.error("No matching public-domain author directories found in %s", root)
-            logger.error("Folder tree for debugging:\n%s", "\n".join(tree_lines))
-            sys.exit(1)
+        with tempfile.TemporaryDirectory(prefix="rekhta_zip_") as zip_tmp:
+            extracted_dirs = extract_zip_archives(root, Path(zip_tmp))
+            extracted_trees: List[str] = []
+            for extracted_dir in extracted_dirs:
+                extracted_trees.extend(log_folder_tree(extracted_dir))
 
-        total_classic_shers = 0
-        for slug, author_name in ALLOWED_AUTHORS.items():
-            matched_dirs = author_dirs.get(slug)
-            if not matched_dirs:
-                logger.warning("Author '%s' not found; skipping.", slug)
-                continue
+            author_dirs: Dict[str, List[Path]] = {}
+            seen_dir_paths: Set[Path] = set()
+            for search_root in [root, *extracted_dirs]:
+                for slug, dirs_list in find_author_directories(search_root).items():
+                    for d in dirs_list:
+                        resolved = d.resolve()
+                        if resolved not in seen_dir_paths:
+                            seen_dir_paths.add(resolved)
+                            author_dirs.setdefault(slug, []).append(d)
 
-            poems, counts = extract_couplets_for_author(
-                slug=slug,
-                author_name=author_name,
-                author_dirs=matched_dirs,
-                seen_normalized=seen_normalized,
-                today_str=today_str,
-            )
-            total_classic_shers += len(poems)
-            logger.info(
-                "Author %-20s | dirs=%d | files=%d (ur=%d, en=%d, hi=%d) | shers=%d",
-                author_name,
-                len(matched_dirs),
-                counts["total"],
-                counts["ur"],
-                counts["en"],
-                counts["hi"],
-                len(poems),
-            )
-            all_poems.extend(poems)
+            if not author_dirs:
+                logger.error("No matching public-domain author directories found in %s", root)
+                logger.error("Folder tree for debugging:\n%s", "\n".join(tree_lines))
+                if extracted_trees:
+                    logger.error("Extracted archive tree:\n%s", "\n".join(extracted_trees[:80]))
+                sys.exit(1)
 
-        if total_classic_shers == 0:
-            logger.error(
-                "Found matching author folders (%s) in %s, but extracted 0 classical shers.",
-                ", ".join(sorted(author_dirs.keys())),
-                root,
-            )
-            logger.error("Folder tree for debugging:\n%s", "\n".join(tree_lines))
-            sys.exit(1)
+            total_classic_shers = 0
+            for slug, author_name in ALLOWED_AUTHORS.items():
+                matched_dirs = author_dirs.get(slug)
+                if not matched_dirs:
+                    logger.warning("Author '%s' not found; skipping.", slug)
+                    continue
 
-        logger.info("Total classical shers extracted: %d", total_classic_shers)
+                poems, counts = extract_couplets_for_author(
+                    slug=slug,
+                    author_name=author_name,
+                    author_dirs=matched_dirs,
+                    seen_normalized=seen_normalized,
+                    today_str=today_str,
+                )
+                total_classic_shers += len(poems)
+                logger.info(
+                    "Author %-20s | dirs=%d | files=%d (ur=%d, en=%d, hi=%d) | shers=%d",
+                    author_name,
+                    len(matched_dirs),
+                    counts["total"],
+                    counts["ur"],
+                    counts["en"],
+                    counts["hi"],
+                    len(poems),
+                )
+                all_poems.extend(poems)
+
+            if total_classic_shers == 0:
+                logger.error(
+                    "Found matching author folders (%s) in %s, but extracted 0 classical shers.",
+                    ", ".join(sorted(author_dirs.keys())),
+                    root,
+                )
+                logger.error("Folder tree for debugging:\n%s", "\n".join(tree_lines))
+                if extracted_trees:
+                    logger.error("Extracted archive tree:\n%s", "\n".join(extracted_trees[:80]))
+                sys.exit(1)
+
+            logger.info("Total classical shers extracted: %d", total_classic_shers)
 
     if repo_dir is not None:
         if not repo_dir.exists():

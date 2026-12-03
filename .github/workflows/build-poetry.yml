@@ -22,7 +22,7 @@ jobs:
           python-version: '3.11'
 
       - name: Build poetry.json from public-domain poets
-        run: python3 tools/build_poetry.py --output poetry.json
+        run: python3 -u tools/build_poetry.py --output poetry.json
 
       - name: Commit and push updated poetry.json
         run: |
